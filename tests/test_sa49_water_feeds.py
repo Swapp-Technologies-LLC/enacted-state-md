@@ -6,6 +6,7 @@ corrected_on updated timestamps, and feed-value gates in enacted-state-md.
 import hashlib
 import json
 import os
+import shutil
 import sys
 import unittest
 from pathlib import Path
@@ -162,6 +163,138 @@ class TestTaskAGenerateFeeds(unittest.TestCase):
             self.assertEqual(len(items), 1)
             self.assertEqual(items[0]["published"], "2026-09-14T00:00:00Z")
             self.assertEqual(items[0]["updated"], "2026-09-14T00:00:00Z")
+
+
+def _copy_corpus_and_feeds(tmp_root: Path):
+    dst_repo = tmp_root / "repo"
+    shutil.copytree(REPO_DIR / "water" / "measurements", dst_repo / "water" / "measurements")
+    shutil.copytree(REPO_DIR / "feeds", dst_repo / "feeds")
+    return dst_repo, dst_repo / "feeds"
+
+
+class TestTaskBFeedValueGate(unittest.TestCase):
+    def test_clean_regenerated_feeds_pass(self):
+        import verify_corpus_integrity as vci
+
+        with tempfile.TemporaryDirectory() as td:
+            repo_copy, feeds_copy = _copy_corpus_and_feeds(Path(td))
+            errors = vci.verify_water_feed_values(str(repo_copy), str(feeds_copy))
+            self.assertEqual(errors, [], f"Expected zero errors, got: {errors}")
+
+    def test_crownsville_stale_lt_2_json_fails(self):
+        import verify_corpus_integrity as vci
+
+        with tempfile.TemporaryDirectory() as td:
+            repo_copy, feeds_copy = _copy_corpus_and_feeds(Path(td))
+            jf = feeds_copy / "anne_arundel" / "water.json"
+            txt = jf.read_text(encoding="utf-8")
+            self.assertIn("6.34 \\u00b5g/L", txt)
+            jf.write_text(txt.replace("6.34 \\u00b5g/L", "<2.0 \\u00b5g/L", 1), encoding="utf-8")
+            errors = vci.verify_water_feed_values(str(repo_copy), str(feeds_copy))
+            self.assertTrue(errors, "Expected stale <2.0 µg/L in JSON to fail")
+            joined = "\n".join(errors)
+            self.assertIn("anne_arundel/water.json", joined)
+            self.assertIn("aa_crownsville/lead_tap_2025", joined)
+            self.assertIn("6.34 µg/L", joined)
+            self.assertIn("<2.0 µg/L", joined)
+
+    def test_crownsville_stale_lt_2_atom_only_fails(self):
+        import verify_corpus_integrity as vci
+
+        with tempfile.TemporaryDirectory() as td:
+            repo_copy, feeds_copy = _copy_corpus_and_feeds(Path(td))
+            af = feeds_copy / "anne_arundel" / "water.atom"
+            txt = af.read_text(encoding="utf-8")
+            self.assertIn("6.34 µg/L", txt)
+            af.write_text(txt.replace("6.34 µg/L", "&lt;2.0 µg/L", 1), encoding="utf-8")
+            errors = vci.verify_water_feed_values(str(repo_copy), str(feeds_copy))
+            self.assertTrue(errors, "Expected stale &lt;2.0 µg/L in Atom to fail")
+            joined = "\n".join(errors)
+            self.assertIn("anne_arundel/water.atom", joined)
+            self.assertIn("aa_crownsville/lead_tap_2025", joined)
+            self.assertIn("6.34 µg/L", joined)
+            self.assertIn("<2.0 µg/L", joined)
+
+    def test_whole_number_boundary_rejects_digit_dot_lt_prefix(self):
+        import verify_corpus_integrity as vci
+
+        # JSON: 10.025 mg/L against 0.025 mg/L
+        with tempfile.TemporaryDirectory() as td:
+            repo_copy, feeds_copy = _copy_corpus_and_feeds(Path(td))
+            jf = feeds_copy / "anne_arundel" / "water.json"
+            txt = jf.read_text(encoding="utf-8")
+            self.assertIn("0.025 mg/L", txt)
+            jf.write_text(txt.replace("0.025 mg/L", "10.025 mg/L", 1), encoding="utf-8")
+            errors = vci.verify_water_feed_values(str(repo_copy), str(feeds_copy))
+            self.assertTrue(errors, "Expected 10.025 mg/L against 0.025 mg/L in JSON to fail")
+            self.assertIn("aa_glen_burnie/copper_tap_2025", "\n".join(errors))
+
+        # Atom: 10.025 mg/L against 0.025 mg/L
+        with tempfile.TemporaryDirectory() as td:
+            repo_copy, feeds_copy = _copy_corpus_and_feeds(Path(td))
+            af = feeds_copy / "anne_arundel" / "water.atom"
+            txt = af.read_text(encoding="utf-8")
+            self.assertIn("0.025 mg/L", txt)
+            af.write_text(txt.replace("0.025 mg/L", "10.025 mg/L", 1), encoding="utf-8")
+            errors = vci.verify_water_feed_values(str(repo_copy), str(feeds_copy))
+            self.assertTrue(errors, "Expected 10.025 mg/L against 0.025 mg/L in Atom to fail")
+            self.assertIn("aa_glen_burnie/copper_tap_2025", "\n".join(errors))
+
+        # Preceding digit, dot, or '<' must not match
+        self.assertFalse(vci.feed_text_matches_expected("Value: 10.025 mg/L", "0.025 mg/L"))
+        self.assertFalse(vci.feed_text_matches_expected("Value: .2.0 µg/L", "2.0 µg/L"))
+        self.assertFalse(vci.feed_text_matches_expected("Value: <2.0 µg/L", "2.0 µg/L"))
+        self.assertTrue(vci.feed_text_matches_expected("Value: <2.0 µg/L", "<2.0 µg/L"))
+        self.assertTrue(vci.feed_text_matches_expected("Value: 0.025 mg/L.", "0.025 mg/L"))
+
+    def test_missing_crownsville_from_county_or_topic_feed_fails(self):
+        import verify_corpus_integrity as vci
+
+        # Remove from county JSON
+        with tempfile.TemporaryDirectory() as td:
+            repo_copy, feeds_copy = _copy_corpus_and_feeds(Path(td))
+            jf = feeds_copy / "anne_arundel" / "water.json"
+            doc = json.loads(jf.read_text(encoding="utf-8"))
+            doc["items"] = [it for it in doc["items"] if "aa_crownsville" not in it["id"]]
+            jf.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+            errors = vci.verify_water_feed_values(str(repo_copy), str(feeds_copy))
+            self.assertTrue(errors, "Expected missing Crownsville in county JSON to fail")
+            self.assertIn("anne_arundel/water.json", "\n".join(errors))
+            self.assertIn("aa_crownsville/lead_tap_2025", "\n".join(errors))
+
+        # Remove from county Atom
+        with tempfile.TemporaryDirectory() as td:
+            repo_copy, feeds_copy = _copy_corpus_and_feeds(Path(td))
+            af = feeds_copy / "anne_arundel" / "water.atom"
+            import re
+            txt = af.read_text(encoding="utf-8")
+            new_txt = re.sub(
+                r"\s*<entry>.*?aa_crownsville/lead_tap_2025.*?</entry>",
+                "",
+                txt,
+                flags=re.DOTALL,
+            )
+            self.assertNotEqual(txt, new_txt)
+            af.write_text(new_txt, encoding="utf-8")
+            errors = vci.verify_water_feed_values(str(repo_copy), str(feeds_copy))
+            self.assertTrue(errors, "Expected missing Crownsville in county Atom to fail")
+            self.assertIn("anne_arundel/water.atom", "\n".join(errors))
+
+        # Remove from topic JSON
+        with tempfile.TemporaryDirectory() as td:
+            repo_copy, feeds_copy = _copy_corpus_and_feeds(Path(td))
+            jf = feeds_copy / "topics" / "water.json"
+            doc = json.loads(jf.read_text(encoding="utf-8"))
+            doc["items"] = [it for it in doc["items"] if "aa_crownsville" not in it["id"]]
+            jf.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+            errors = vci.verify_water_feed_values(str(repo_copy), str(feeds_copy))
+            self.assertTrue(errors, "Expected missing Crownsville in topics/water.json to fail")
+            self.assertIn("topics/water.json", "\n".join(errors))
+
+    def test_verifier_does_not_import_build_or_generate_feeds(self):
+        src = (REPO_DIR / "verify_corpus_integrity.py").read_text(encoding="utf-8")
+        for forbidden in ("import build", "from build", "import generate_feeds", "from generate_feeds"):
+            self.assertNotIn(forbidden, src, f"verify_corpus_integrity.py must not contain '{forbidden}'")
 
 
 if __name__ == "__main__":
