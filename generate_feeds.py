@@ -320,9 +320,27 @@ def load_all_verified_items(repo_base: str):
                 pub_date = str(fm.get("published_date", ""))
                 
                 # Jurisdictions attribution (supports multi-county systems like WSSC)
-                jurs = fm.get("jurisdictions")
-                if not jurs:
-                    primary_jur = fm.get("jurisdiction_key", "statewide")
+                raw_jurs = fm.get("jurisdictions")
+                if raw_jurs:
+                    if not isinstance(raw_jurs, list):
+                        raise ValueError(f"Measurement record {stable_id} has non-list 'jurisdictions': {raw_jurs!r}")
+                    jurs = []
+                    for j in raw_jurs:
+                        resolved = str(j).strip().split("/")[-1]
+                        if not resolved or resolved not in JURISDICTION_DISPLAY_NAMES:
+                            raise ValueError(
+                                f"Measurement record {stable_id} has unrecognized jurisdiction '{j}' (resolved '{resolved}') not in JURISDICTION_DISPLAY_NAMES"
+                            )
+                        jurs.append(resolved)
+                else:
+                    raw_jur = fm.get("jurisdiction")
+                    if not raw_jur or not isinstance(raw_jur, str) or not raw_jur.strip():
+                        raise ValueError(f"Measurement record {stable_id} is missing required 'jurisdiction' field")
+                    primary_jur = raw_jur.strip().split("/")[-1]
+                    if primary_jur not in JURISDICTION_DISPLAY_NAMES:
+                        raise ValueError(
+                            f"Measurement record {stable_id} has unrecognized jurisdiction '{raw_jur}' (resolved '{primary_jur}') not in JURISDICTION_DISPLAY_NAMES"
+                        )
                     jurs = [primary_jur]
                 
                 jur_display_parts = [JURISDICTION_DISPLAY_NAMES.get(j, j.replace("_", " ").title()) for j in jurs]
@@ -367,6 +385,10 @@ def load_all_verified_items(repo_base: str):
                     
                 updated = normalize_rfc3339(pub_date) or normalize_rfc3339(fetched_at)
                 published = updated
+                corr_norm = normalize_rfc3339(fm.get("corrected_on"))
+                if corr_norm:
+                    if not updated or parse_date_to_dt(corr_norm) > parse_date_to_dt(updated):
+                        updated = corr_norm
                 
                 if cutoff and parse_date_to_dt(updated) > cutoff: continue
                 check_banned_phrases(item_title, f"{stable_id} title")
@@ -486,15 +508,15 @@ def render_json_feed(feed_title: str, home_page: str, feed_url: str, items: list
     }
     return feed_doc
 
-def generate_all_feeds():
+def generate_all_feeds(repo_base: str = REPO_BASE, feeds_dir: str = FEEDS_DIR):
     print("===============================================================")
     print("  ENACTED / TOPOLOGY-AWARE SYNDICATION FEEDS GENERATOR")
     print("===============================================================\n")
     
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    all_items = load_all_verified_items(REPO_BASE)
+    all_items = load_all_verified_items(repo_base)
     
-    os.makedirs(FEEDS_DIR, exist_ok=True)
+    os.makedirs(feeds_dir, exist_ok=True)
     emitted_files = []
     ACTIVE_TOPICS = ["zoning", "water"]
     
@@ -513,7 +535,7 @@ def generate_all_feeds():
             
     for (jur, topic), items in sorted(jur_topic_map.items()):
         items.sort(key=lambda x: x["updated"], reverse=True)
-        jur_dir = os.path.join(FEEDS_DIR, jur)
+        jur_dir = os.path.join(feeds_dir, jur)
         os.makedirs(jur_dir, exist_ok=True)
         
         jur_display = JURISDICTION_DISPLAY_NAMES.get(jur, jur.replace("_", " ").title())
@@ -552,7 +574,7 @@ def generate_all_feeds():
         print(f"  ✓ {jur.ljust(16)} × {topic.ljust(10)}: Emitted Atom & JSON ({len(items)} items)")
 
     # 2. Topic Aggregate Feeds: feeds/topics/<topic>.atom|json
-    topics_dir = os.path.join(FEEDS_DIR, "topics")
+    topics_dir = os.path.join(feeds_dir, "topics")
     os.makedirs(topics_dir, exist_ok=True)
     
     for topic in ["zoning", "water"]:
@@ -598,8 +620,8 @@ def generate_all_feeds():
     zoning_all = [it for it in all_items if "zoning" in it.get("topics", []) and it["jurisdiction"] != "statewide"]
     zoning_all.sort(key=lambda x: x["updated"], reverse=True)
     
-    state_atom_path = os.path.join(FEEDS_DIR, "zoning.atom")
-    state_json_path = os.path.join(FEEDS_DIR, "zoning.json")
+    state_atom_path = os.path.join(feeds_dir, "zoning.atom")
+    state_json_path = os.path.join(feeds_dir, "zoning.json")
     
     state_atom = render_atom_feed(
         feed_id="urn:enacted:feed:md",
@@ -623,6 +645,19 @@ def generate_all_feeds():
         json.dump(state_json, f, indent=2)
     emitted_files.append((state_json_path, len(zoning_all)))
     print(f"  ✓ md (Statewide Aggregate) : Emitted Atom & JSON ({len(zoning_all)} items)")
+
+    written_paths = {os.path.normcase(os.path.abspath(p)) for p, _ in emitted_files}
+    unwritten = []
+    for root, _, files in os.walk(feeds_dir):
+        for fname in sorted(files):
+            if fname.endswith(".json") or fname.endswith(".atom"):
+                full_p = os.path.join(root, fname)
+                if os.path.normcase(os.path.abspath(full_p)) not in written_paths:
+                    unwritten.append(os.path.relpath(full_p, feeds_dir).replace("\\", "/"))
+    if unwritten:
+        raise RuntimeError(
+            f"Feeds directory '{feeds_dir}' contains .json/.atom files not written by this run: {unwritten}"
+        )
 
     print(f"\nFeed generation complete. Total files written: {len(emitted_files)}")
     return emitted_files

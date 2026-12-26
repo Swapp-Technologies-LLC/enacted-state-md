@@ -3,9 +3,27 @@
   <id>urn:enacted:feed:md:topic:water</id>
   <title>Enacted — Maryland Water Quality &amp; Resources Topic Feed</title>
   <subtitle>Records what changed in enacted land-use law and public water quality. Does not advise, approve, determine, or certify anything.</subtitle>
-  <updated>2026-09-14T00:00:00Z</updated>
+  <updated>2026-11-03T00:00:00Z</updated>
   <link rel="self" href="feeds/topics/water.atom"/>
   <generator uri="https://&lt;org&gt;.github.io/enacted-state-md/">Enacted Syndication Engine</generator>
+  <entry>
+    <id>water/measurements/aa_crownsville/lead_tap_2025</id>
+    <title>Crownsville · Lead</title>
+    <updated>2026-11-03T00:00:00Z</updated>
+    <published>2026-09-14T00:00:00Z</published>
+    <link rel="alternate" type="text/html" href="https://www.aacounty.org/sites/default/files/2026-06/water-quality-report-2025.pdf"/>
+    <summary type="text">As reported by Anne Arundel County Department of Public Works for Crownsville: 6.34 µg/L. Governing requirement: 15 µg/L (EPA Lead and Copper Rule (Action Level); compliance date: In force; basis: 90th percentile of customer tap samples).</summary>
+    <category term="Measurement"/>
+  </entry>
+  <entry>
+    <id>water/measurements/aa_glen_burnie/copper_tap_2025</id>
+    <title>Glen Burnie/Broadneck · Copper</title>
+    <updated>2026-11-03T00:00:00Z</updated>
+    <published>2026-09-14T00:00:00Z</published>
+    <link rel="alternate" type="text/html" href="https://www.aacounty.org/sites/default/files/2026-06/water-quality-report-2025.pdf"/>
+    <summary type="text">As reported by Anne Arundel County Department of Public Works for Glen Burnie/Broadneck: 0.025 mg/L. Governing requirement: 1.3 mg/L (EPA Lead and Copper Rule (Action Level); compliance date: In force; basis: 90th percentile of customer tap samples).</summary>
+    <category term="Measurement"/>
+  </entry>
   <entry>
     <id>water/measurements/aa_broad_creek/lead_copper_violation_2025</id>
     <title>Broad Creek · Lead and Copper Rule Monitoring and Reporting</title>
@@ -22,24 +40,6 @@
     <published>2026-09-14T00:00:00Z</published>
     <link rel="alternate" type="text/html" href="https://www.aacounty.org/sites/default/files/2026-06/water-quality-report-2025.pdf"/>
     <summary type="text">As reported by Anne Arundel County Department of Public Works for Crofton/Odenton: Assessed a monitoring and reporting violation for October 1 through 14, 2025. Governing requirement: 30 samples (Maryland Department of the Environment / EPA Lead and Copper Rule; compliance date: October 1 through 14, 2025; basis: Minimum 30 lead and copper samples collected and analyzed by reporting deadline; status: Violation assessed for October 1 through 14, 2025).</summary>
-    <category term="Measurement"/>
-  </entry>
-  <entry>
-    <id>water/measurements/aa_crownsville/lead_tap_2025</id>
-    <title>Crownsville · Lead</title>
-    <updated>2026-09-14T00:00:00Z</updated>
-    <published>2026-09-14T00:00:00Z</published>
-    <link rel="alternate" type="text/html" href="https://www.aacounty.org/sites/default/files/2026-06/water-quality-report-2025.pdf"/>
-    <summary type="text">As reported by Anne Arundel County Department of Public Works for Crownsville: &lt;2.0 µg/L. Governing requirement: 15 µg/L (EPA Lead and Copper Rule (Action Level); compliance date: In force; basis: 90th percentile of customer tap samples).</summary>
-    <category term="Measurement"/>
-  </entry>
-  <entry>
-    <id>water/measurements/aa_glen_burnie/copper_tap_2025</id>
-    <title>Glen Burnie · Copper</title>
-    <updated>2026-09-14T00:00:00Z</updated>
-    <published>2026-09-14T00:00:00Z</published>
-    <link rel="alternate" type="text/html" href="https://www.aacounty.org/sites/default/files/2026-06/water-quality-report-2025.pdf"/>
-    <summary type="text">As reported by Anne Arundel County Department of Public Works for Glen Burnie: 0.07 mg/L. Governing requirement: 1.3 mg/L (EPA Lead and Copper Rule (Action Level); compliance date: In force; basis: 90th percentile of customer tap samples).</summary>
     <category term="Measurement"/>
   </entry>
   <entry>

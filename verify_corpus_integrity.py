@@ -15,6 +15,7 @@ from scripts.crawler import EnactedCrawler
 import ssl
 import hashlib
 import subprocess
+import xml.etree.ElementTree as ET
 from datetime import datetime
 
 if hasattr(sys.stdout, 'reconfigure'):
@@ -204,6 +205,177 @@ def fetch_corpus_url(crawler: EnactedCrawler, url: str, timeout: int = 25, retri
                 time.sleep(1.0)
                 continue
             return "unreachable", 0, b"", str(exc)
+
+def expected_measurement_text(fm: dict) -> str:
+    finding = fm.get("agency_finding")
+    if finding is not None and str(finding).strip() != "":
+        return str(finding).strip()
+    val = "" if fm.get("value") is None else str(fm.get("value")).strip()
+    unit = "" if fm.get("unit") is None else str(fm.get("unit")).strip()
+    return f"{val} {unit}".strip()
+
+
+def feed_text_matches_expected(text: str, expected: str) -> bool:
+    if not expected:
+        return False
+    pattern = r"(?<![0-9.<])" + re.escape(expected)
+    return re.search(pattern, text) is not None
+
+
+def _resolve_feed_item_record(it_id: str, repo_base: str) -> str:
+    if it_id.startswith("state_statutes/"):
+        stem = it_id.replace("state_statutes/", "")
+        return os.path.join(repo_base, "state_statutes", f"{stem}.md")
+    parts = it_id.split("/")
+    if len(parts) == 4:
+        return os.path.join(repo_base, parts[0], parts[1], parts[2], f"{parts[3]}.md")
+    elif len(parts) == 3:
+        return os.path.join(repo_base, parts[0], parts[1], f"{parts[2]}.md")
+    elif len(parts) == 2:
+        jur, stem = parts
+        cb_cand = os.path.join(repo_base, jur, "council_bills", f"{stem}.md")
+        zta_cand = os.path.join(repo_base, jur, "zta_amendments", f"{stem}.md")
+        return cb_cand if os.path.exists(cb_cand) else zta_cand
+    return ""
+
+
+def verify_water_feed_values(repo_base: str, feeds_dir: str) -> list:
+    """
+    Reads water/measurements/ YAML directly (without importing build or generate_feeds)
+    and verifies:
+      1. Every water/measurements/ item in every JSON and Atom feed contains the record's
+         agency_finding, or '{value} {unit}' when agency_finding is absent (unescaping XML
+         first, matching the whole number with preceding char not in digit, '.', or '<').
+      2. Every measurement record appears in the water.json and water.atom feeds of every
+         jurisdiction it belongs to, and in topics/water.json and topics/water.atom.
+    Returns list of error strings (empty if valid).
+    """
+    errors = []
+    records_by_id = {}
+    meas_dir = os.path.join(repo_base, "water", "measurements")
+    if os.path.isdir(meas_dir):
+        for root, _, files in os.walk(meas_dir):
+            for fname in sorted(files):
+                if not fname.endswith(".md"):
+                    continue
+                fpath = os.path.join(root, fname)
+                with open(fpath, "r", encoding="utf-8") as fh:
+                    text = fh.read()
+                parts = text.split("---", 2)
+                if len(parts) < 3:
+                    continue
+                fm = yaml.safe_load(parts[1]) or {}
+                sys_slug = os.path.basename(root)
+                stem = os.path.splitext(fname)[0]
+                stable_id = f"water/measurements/{sys_slug}/{stem}"
+                rel_path = os.path.relpath(fpath, repo_base).replace("\\", "/")
+                records_by_id[stable_id] = (rel_path, fm)
+
+    if not os.path.isdir(feeds_dir):
+        return [f"Feeds directory does not exist: {feeds_dir}"]
+
+    feed_item_ids = {}
+    for root, _, files in os.walk(feeds_dir):
+        for fname in sorted(files):
+            fpath = os.path.join(root, fname)
+            rel_feed = os.path.relpath(fpath, feeds_dir).replace("\\", "/")
+            if fname.endswith(".json"):
+                try:
+                    with open(fpath, "r", encoding="utf-8") as fh:
+                        doc = json.load(fh)
+                except Exception as exc:
+                    errors.append(f"JSON feed '{rel_feed}' failed to parse: {exc}")
+                    continue
+                ids = set()
+                for it in doc.get("items", []):
+                    it_id = str(it.get("id", "")).strip()
+                    if it_id:
+                        ids.add(it_id)
+                    if it_id.startswith("water/measurements/"):
+                        rec_entry = records_by_id.get(it_id)
+                        if not rec_entry:
+                            rec_path = _resolve_feed_item_record(it_id, repo_base)
+                            if rec_path and os.path.isfile(rec_path):
+                                with open(rec_path, "r", encoding="utf-8") as rf:
+                                    rparts = rf.read().split("---", 2)
+                                fm = yaml.safe_load(rparts[1]) if len(rparts) >= 3 else {}
+                            else:
+                                errors.append(f"Feed '{rel_feed}' measurement item '{it_id}' has no backing record file")
+                                continue
+                        else:
+                            _, fm = rec_entry
+                        expected = expected_measurement_text(fm)
+                        item_text = " ".join(str(v) for v in (it.get("summary"), it.get("content_text")) if v)
+                        if not feed_text_matches_expected(item_text, expected):
+                            errors.append(
+                                f"Feed value mismatch in '{rel_feed}' for '{it_id}': expected '{expected}', feed has '{item_text}'"
+                            )
+                feed_item_ids[rel_feed] = ids
+            elif fname.endswith(".atom"):
+                try:
+                    tree = ET.parse(fpath)
+                except ET.ParseError as exc:
+                    errors.append(f"Atom feed '{rel_feed}' failed to parse as XML: {exc}")
+                    continue
+                xml_root = tree.getroot()
+                ids = set()
+                for elem in xml_root.iter():
+                    if elem.tag.rsplit("}", 1)[-1] != "entry":
+                        continue
+                    it_id = ""
+                    summary_text = ""
+                    content_text = ""
+                    for child in elem:
+                        local = child.tag.rsplit("}", 1)[-1]
+                        if local == "id":
+                            it_id = "".join(child.itertext()).strip()
+                        elif local == "summary":
+                            summary_text = "".join(child.itertext())
+                        elif local == "content":
+                            content_text = "".join(child.itertext())
+                    if it_id:
+                        ids.add(it_id)
+                    if it_id.startswith("water/measurements/"):
+                        rec_entry = records_by_id.get(it_id)
+                        if not rec_entry:
+                            rec_path = _resolve_feed_item_record(it_id, repo_base)
+                            if rec_path and os.path.isfile(rec_path):
+                                with open(rec_path, "r", encoding="utf-8") as rf:
+                                    rparts = rf.read().split("---", 2)
+                                fm = yaml.safe_load(rparts[1]) if len(rparts) >= 3 else {}
+                            else:
+                                errors.append(f"Feed '{rel_feed}' measurement item '{it_id}' has no backing record file")
+                                continue
+                        else:
+                            _, fm = rec_entry
+                        expected = expected_measurement_text(fm)
+                        entry_text = summary_text if summary_text else content_text
+                        if not feed_text_matches_expected(entry_text, expected):
+                            errors.append(
+                                f"Feed value mismatch in '{rel_feed}' for '{it_id}': expected '{expected}', feed has '{entry_text}'"
+                            )
+                feed_item_ids[rel_feed] = ids
+
+    for stable_id, (_, fm) in sorted(records_by_id.items()):
+        raw_jurs = fm.get("jurisdictions")
+        if raw_jurs and isinstance(raw_jurs, list):
+            jurs = [str(j).strip().split("/")[-1] for j in raw_jurs if str(j).strip()]
+        elif fm.get("jurisdiction"):
+            jurs = [str(fm["jurisdiction"]).strip().split("/")[-1]]
+        else:
+            errors.append(f"Measurement record '{stable_id}' missing 'jurisdiction' and 'jurisdictions'")
+            continue
+        required_feeds = []
+        for jur in jurs:
+            required_feeds.append(f"{jur}/water.json")
+            required_feeds.append(f"{jur}/water.atom")
+        required_feeds.extend(["topics/water.json", "topics/water.atom"])
+        for req_feed in required_feeds:
+            if req_feed not in feed_item_ids or stable_id not in feed_item_ids[req_feed]:
+                errors.append(f"Measurement record '{stable_id}' missing from required feed '{req_feed}'")
+
+    return errors
+
 
 def run_verification():
     global failed_checks
@@ -580,6 +752,14 @@ def run_verification():
     
         if feed_backing_errors == 0:
             print(f"  ✓ 100% of {total_feed_items_checked} feed items across all {len(json_files)} JSON feeds map to verified backing records.")
+
+        water_value_errors = verify_water_feed_values(REPO_BASE, feeds_dir)
+        for err in water_value_errors:
+            print(f"  FAIL: {err}")
+            feed_backing_errors += 1
+            failed_checks += 1
+        if not water_value_errors:
+            print("  ✓ 100% of water measurement items match record values in JSON & Atom feeds and appear in required county & topic feeds.")
     
     # Collect all markdown records in REPO_BASE
     all_records = []
