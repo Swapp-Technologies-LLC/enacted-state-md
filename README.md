@@ -80,7 +80,7 @@ Drinking-water results and notices from Anne Arundel County's public water syste
 
 ### Zoning and land use
 
-8 of Maryland's 24 county-level jurisdictions have records.
+3 of Maryland's 24 county-level jurisdictions have records.
 
 <details>
 <summary>All 24 jurisdictions</summary>
@@ -88,13 +88,13 @@ Drinking-water results and notices from Anne Arundel County's public water syste
 | Jurisdiction | Folder | Status |
 | :-- | :-- | :-- |
 | Anne Arundel County | [`anne_arundel/`](anne_arundel/) | Records |
-| City of Baltimore | [`baltimore_city/`](baltimore_city/) | Records |
-| Baltimore County | [`baltimore_county/`](baltimore_county/) | Records |
-| Frederick County | [`frederick/`](frederick/) | Records |
-| Harford County | [`harford/`](harford/) | Records |
+| City of Baltimore | [`baltimore_city/`](baltimore_city/) | No zoning records at the moment |
+| Baltimore County | [`baltimore_county/`](baltimore_county/) | No zoning records at the moment |
+| Frederick County | [`frederick/`](frederick/) | No zoning records at the moment |
+| Harford County | [`harford/`](harford/) | No zoning records at the moment |
 | Howard County | [`howard/`](howard/) | Records |
 | Montgomery County | [`montgomery/`](montgomery/) | Records |
-| Prince George's County | [`prince_georges/`](prince_georges/) | Records |
+| Prince George's County | [`prince_georges/`](prince_georges/) | No zoning records at the moment |
 | Allegany County | [`allegany/`](allegany/) | Not covered yet: code published only on eCode360 ([details](allegany/SOURCING_BLOCKED.md)) |
 | Calvert County | [`calvert/`](calvert/) | Not covered yet: code published only on eCode360 ([details](calvert/SOURCING_BLOCKED.md)) |
 | Caroline County | [`caroline/`](caroline/) | Not covered yet: code published only on eCode360 ([details](caroline/SOURCING_BLOCKED.md)) |
